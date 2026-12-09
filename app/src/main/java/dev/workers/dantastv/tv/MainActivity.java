@@ -18,8 +18,6 @@ public class MainActivity extends Activity {
     private static final String URL = "https://dantas-tv.jobdantas6.workers.dev/";
     private WebView web;
     private FrameLayout raiz;
-    private View telaCheia;
-    private WebChromeClient.CustomViewCallback telaCheiaCb;
 
     @Override
     protected void onCreate(Bundle s) {
@@ -44,20 +42,7 @@ public class MainActivity extends Activity {
                 return h == null || !(h.endsWith("workers.dev"));
             }
         });
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onShowCustomView(View v, CustomViewCallback cb) {
-                telaCheia = v; telaCheiaCb = cb;
-                raiz.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                web.setVisibility(View.GONE);
-            }
-            @Override
-            public void onHideCustomView() {
-                if (telaCheia != null) { raiz.removeView(telaCheia); telaCheia = null; }
-                web.setVisibility(View.VISIBLE);
-                if (telaCheiaCb != null) { telaCheiaCb.onCustomViewHidden(); telaCheiaCb = null; }
-            }
-        });
+        web.setWebChromeClient(new WebChromeClient());
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
         raiz.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -81,7 +66,7 @@ public class MainActivity extends Activity {
     public boolean onKeyDown(int code, KeyEvent e) {
         if (code == KeyEvent.KEYCODE_BACK) {
             web.evaluateJavascript(
-                "(function(){try{if(document.fullscreenElement||document.body.classList.contains('cheia')){telaCheia();return 'ok'}if(document.body.classList.contains('edit')){setEdit(false);return 'ok'}}catch(e){}return 'sair'})()",
+                "(function(){try{if(document.body.classList.contains('cheia')){telaCheia();return 'ok'}if(document.body.classList.contains('edit')){setEdit(false);return 'ok'}}catch(e){}return 'sair'})()",
                 v -> { if (v != null && v.contains("sair")) { if (web.canGoBack()) web.goBack(); else finish(); } });
             return true;
         }
