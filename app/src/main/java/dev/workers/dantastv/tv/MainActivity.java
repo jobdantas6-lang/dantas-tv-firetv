@@ -1,6 +1,12 @@
 package dev.workers.dantastv.tv;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.speech.RecognizerIntent;
+import android.webkit.JavascriptInterface;
+import java.util.ArrayList;
+import org.json.JSONObject;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -17,6 +23,7 @@ import android.widget.FrameLayout;
 public class MainActivity extends Activity {
     private static final String URL = "https://dantas-tv.jobdantas6.workers.dev/";
     private WebView web;
+    private static final int VOZ = 77;
     private FrameLayout raiz;
 
     @Override
@@ -43,6 +50,7 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(new Nativo(), "DTVNativo");
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
         raiz.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -71,6 +79,40 @@ public class MainActivity extends Activity {
             return true;
         }
         return super.onKeyDown(code, e);
+    }
+
+    public class Nativo {
+        @JavascriptInterface
+        public boolean podeOuvir() {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            return getPackageManager().queryIntentActivities(i, 0).size() > 0;
+        }
+        @JavascriptInterface
+        public void ouvir() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+                    i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o que quer assistir");
+                    startActivityForResult(i, VOZ);
+                } catch (Exception e) {
+                    web.evaluateJavascript("window.dtvVozFim&&dtvVozFim()", null);
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != VOZ) return;
+        String t = "";
+        if (res == RESULT_OK && data != null) {
+            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (r != null && !r.isEmpty()) t = r.get(0);
+        }
+        web.evaluateJavascript("window.dtvVoz&&dtvVoz(" + JSONObject.quote(t) + ")", null);
     }
 
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
