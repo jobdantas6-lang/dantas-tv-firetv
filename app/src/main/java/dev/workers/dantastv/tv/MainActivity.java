@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.RecognitionListener;
+import android.Manifest;
+import android.os.Build;
 import android.webkit.JavascriptInterface;
 import java.util.ArrayList;
 import org.json.JSONObject;
@@ -24,6 +28,8 @@ public class MainActivity extends Activity {
     private static final String URL = "https://dantas-tv.jobdantas6.workers.dev/";
     private WebView web;
     private static final int VOZ = 77;
+    private static final int PERM_MIC = 78;
+    private SpeechRecognizer rec;
     private FrameLayout raiz;
 
     @Override
@@ -81,25 +87,92 @@ public class MainActivity extends Activity {
         return super.onKeyDown(code, e);
     }
 
+    private boolean temIntentVoz() {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        return getPackageManager().queryIntentActivities(i, 0).size() > 0;
+    }
+
+    private void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
+
+    private void ouvirDireto() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PERM_MIC);
+            return;
+        }
+        try {
+            if (rec != null) { rec.destroy(); rec = null; }
+            rec = SpeechRecognizer.createSpeechRecognizer(this);
+            rec.setRecognitionListener(new RecognitionListener() {
+                public void onReadyForSpeech(Bundle b) { js("window.toast&&toast('🎤 Pode falar...',3000)"); }
+                public void onBeginningOfSpeech() {}
+                public void onRmsChanged(float v) {}
+                public void onBufferReceived(byte[] b) {}
+                public void onEndOfSpeech() {}
+                public void onError(int e) { js("window.dtvVoz&&dtvVoz('')"); }
+                public void onResults(Bundle b) {
+                    ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    String t = (r != null && !r.isEmpty()) ? r.get(0) : "";
+                    js("window.dtvVoz&&dtvVoz(" + JSONObject.quote(t) + ")");
+                }
+                public void onPartialResults(Bundle b) {
+                    ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (r != null && !r.isEmpty()) js("try{document.getElementById('ytq').value=" + JSONObject.quote(r.get(0)) + "}catch(e){}");
+                }
+                public void onEvent(int t, Bundle b) {}
+            });
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            rec.startListening(i);
+        } catch (Exception e) {
+            js("window.dtvVozFim&&dtvVozFim()");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] p, int[] g) {
+        super.onRequestPermissionsResult(req, p, g);
+        if (req != PERM_MIC) return;
+        if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) ouvirDireto();
+        else js("window.dtvVozFim&&dtvVozFim();window.toast&&toast('🎤 Precisa liberar o microfone pro Dantas TV nas configurações do celular.',5000)");
+    }
+
     public class Nativo {
         @JavascriptInterface
         public boolean podeOuvir() {
-            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            return getPackageManager().queryIntentActivities(i, 0).size() > 0;
+            return temIntentVoz() || SpeechRecognizer.isRecognitionAvailable(MainActivity.this);
         }
         @JavascriptInterface
         public void ouvir() {
             runOnUiThread(() -> {
-                try {
-                    Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
-                    i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o que quer assistir");
-                    startActivityForResult(i, VOZ);
-                } catch (Exception e) {
-                    web.evaluateJavascript("window.dtvVozFim&&dtvVozFim()", null);
+                if (temIntentVoz()) {
+                    try {
+                        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+                        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o que quer assistir");
+                        startActivityForResult(i, VOZ);
+                        return;
+                    } catch (Exception e) { }
                 }
+                ouvirDireto();
             });
+        }
+        @JavascriptInterface
+        public void compartilhar(String texto) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_TEXT, texto);
+                    startActivity(Intent.createChooser(i, "Compartilhar"));
+                } catch (Exception e) { }
+            });
+        }
+        @JavascriptInterface
+        public boolean ehTV() {
+            return getPackageManager().hasSystemFeature("android.software.leanback");
         }
     }
 
@@ -112,10 +185,12 @@ public class MainActivity extends Activity {
             ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (r != null && !r.isEmpty()) t = r.get(0);
         }
+        if (t.isEmpty() && res != RESULT_OK && res != RESULT_CANCELED && SpeechRecognizer.isRecognitionAvailable(this)) { ouvirDireto(); return; }
         web.evaluateJavascript("window.dtvVoz&&dtvVoz(" + JSONObject.quote(t) + ")", null);
     }
 
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
+    @Override protected void onDestroy() { if (rec != null) rec.destroy(); super.onDestroy(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); esconderBarras(); }
 }
