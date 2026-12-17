@@ -8,6 +8,14 @@ import android.speech.SpeechRecognizer;
 import android.speech.RecognitionListener;
 import android.Manifest;
 import android.os.Build;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.Settings;
+import java.io.File;
 import android.webkit.JavascriptInterface;
 import java.util.ArrayList;
 import org.json.JSONObject;
@@ -30,6 +38,8 @@ public class MainActivity extends Activity {
     private static final int VOZ = 77;
     private static final int PERM_MIC = 78;
     private SpeechRecognizer rec;
+    private long baixando = -1;
+    private BroadcastReceiver fimDownload;
     private FrameLayout raiz;
 
     @Override
@@ -101,6 +111,62 @@ public class MainActivity extends Activity {
             startActivity(i);
         } catch (Exception e) {
             js("window.toast&&toast('Instale o app desse serviço pra abrir por aqui.',4000)");
+        }
+    }
+
+    private int minhaVersao() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception e) { return 0; }
+    }
+
+    private void atualizarApp(String url) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                js("window.toast&&toast('🔄 Ative <b>Permitir desta fonte</b> pro Dantas TV, volte e aperte <b>Atualizar</b> de novo.',9000)");
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    js("window.toast&&toast('🔄 Nas configurações do aparelho, libere o Dantas TV pra instalar apps (fontes desconhecidas) e tente de novo.',9000)");
+                }
+                return;
+            }
+            File f = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "dantastv.apk");
+            if (f.exists()) f.delete();
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+            r.setTitle("Dantas TV");
+            r.setDescription("Baixando a nova versão");
+            r.setMimeType("application/vnd.android.package-archive");
+            r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "dantastv.apk");
+            baixando = dm.enqueue(r);
+            if (fimDownload == null) {
+                fimDownload = new BroadcastReceiver() {
+                    @Override public void onReceive(Context c, Intent i) {
+                        long id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                        if (id != baixando) return;
+                        instalar(id);
+                    }
+                };
+                IntentFilter fl = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(fimDownload, fl, Context.RECEIVER_EXPORTED);
+                else registerReceiver(fimDownload, fl);
+            }
+            js("window.toast&&toast('🔄 Baixando a nova versão do Dantas TV...',8000)");
+        } catch (Exception e) {
+            js("window.toast&&toast('🔄 Não consegui baixar agora. Tente de novo.',5000)");
+        }
+    }
+
+    private void instalar(long id) {
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            Uri u = dm.getUriForDownloadedFile(id);
+            if (u == null) { js("window.toast&&toast('🔄 O download falhou. Tente de novo.',5000)"); return; }
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            js("window.toast&&toast('🔄 Não consegui abrir a instalação. Tente de novo.',5000)");
         }
     }
 
@@ -183,6 +249,10 @@ public class MainActivity extends Activity {
             });
         }
         @JavascriptInterface
+        public int versao() { return minhaVersao(); }
+        @JavascriptInterface
+        public void atualizar(String url) { runOnUiThread(() -> atualizarApp(url)); }
+        @JavascriptInterface
         public void abrir(String url) { runOnUiThread(() -> abrirFora(url)); }
         @JavascriptInterface
         public boolean ehTV() {
@@ -204,7 +274,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
-    @Override protected void onDestroy() { if (rec != null) rec.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (rec != null) rec.destroy(); try { if (fimDownload != null) unregisterReceiver(fimDownload); } catch (Exception e) {} super.onDestroy(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); esconderBarras(); }
 }
