@@ -52,7 +52,9 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String h = r.getUrl().getHost();
-                return h == null || !(h.endsWith("workers.dev"));
+                if (h != null && h.endsWith("workers.dev")) return false;
+                if (r.isForMainFrame() && r.hasGesture()) abrirFora(r.getUrl().toString());
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient());
@@ -90,6 +92,16 @@ public class MainActivity extends Activity {
     private boolean temIntentVoz() {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         return getPackageManager().queryIntentActivities(i, 0).size() > 0;
+    }
+
+    private void abrirFora(String url) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            js("window.toast&&toast('Instale o app desse serviço pra abrir por aqui.',4000)");
+        }
     }
 
     private void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
@@ -170,6 +182,8 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { }
             });
         }
+        @JavascriptInterface
+        public void abrir(String url) { runOnUiThread(() -> abrirFora(url)); }
         @JavascriptInterface
         public boolean ehTV() {
             return getPackageManager().hasSystemFeature("android.software.leanback");
